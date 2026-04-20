@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <title>Dutch Audio Streaming</title>
-<meta name="description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, VRT MAX & GoPlay in Belgium">
+<meta name="description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, SkyShowtime & HBO Max in Belgium">
 <meta property="og:title" content="Dutch Audio Streaming">
-<meta property="og:description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, VRT MAX & GoPlay in Belgium">
+<meta property="og:description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, SkyShowtime & HBO Max in Belgium">
 <meta property="og:image" content="https://streaming.ma.ttias.be/static/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -15,7 +15,7 @@
 <meta property="og:url" content="https://streaming.ma.ttias.be">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Dutch Audio Streaming">
-<meta name="twitter:description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, VRT MAX & GoPlay in Belgium">
+<meta name="twitter:description" content="Browse movies & series with Dutch audio across Netflix, Disney+, Prime Video, Apple TV+, SkyShowtime & HBO Max in Belgium">
 <meta name="twitter:image" content="https://streaming.ma.ttias.be/static/og-image.png">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -100,9 +100,8 @@
   .pill[data-provider="amz"].active   { background: #007099; border-color: #007099; }
   .pill[data-provider="atp"].active,
   .pill[data-provider="itu"].active   { background: #333;    border-color: #555; }
+  .pill[data-provider="sst"].active   { background: #0147ff; border-color: #0147ff; }
   .pill[data-provider="mxx"].active   { background: #b432d9; border-color: #b432d9; }
-  .pill[data-provider="vrt"].active   { background: #1a1a1a; border-color: #555; }
-  .pill[data-provider="gop"].active   { background: #ff6e00; border-color: #ff6e00; }
   .type-toggle {
     display: flex;
     border: 2px solid #444;
@@ -135,6 +134,23 @@
   }
   .search-box:focus { border-color: #888; }
   .search-box::placeholder { color: #999; }
+  .filter-input {
+    padding: 6px 12px;
+    border-radius: 20px;
+    border: 2px solid #444;
+    background: #222;
+    color: #fff;
+    font-size: .85rem;
+    outline: none;
+    transition: border-color .15s;
+    width: 100px;
+  }
+  .filter-input:focus { border-color: #888; }
+  .filter-input::placeholder { color: #999; }
+  .filter-input[type="number"] { width: 90px; }
+  .filter-input[type="number"]::-webkit-outer-spin-button,
+  .filter-input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .filter-input[type="number"] { -moz-appearance: textfield; }
 
   /* ---------- Poster grid ---------- */
   .grid {
@@ -284,8 +300,8 @@
   .platform-btn[data-provider="dnp"]   { background: #0063e5; }
   .platform-btn[data-provider="prv"]   { background: #00A8E1; }
   .platform-btn[data-provider="atp"]   { background: #333; }
-  .platform-btn[data-provider="vrt"]   { background: #1a1a1a; }
-  .platform-btn[data-provider="gop"]   { background: #ff6e00; }
+  .platform-btn[data-provider="sst"]   { background: #0147ff; }
+  .platform-btn[data-provider="mxx"]   { background: #b432d9; }
 
   /* ---------- Loading ---------- */
   main { position: relative; min-height: 60vh; }
@@ -375,6 +391,9 @@
     <button class="type-btn" data-type="MOVIE">Movies</button>
     <button class="type-btn" data-type="SHOW">Shows</button>
   </div>
+  <input type="number" class="filter-input" id="minScoreInput" placeholder="Min IMDb" min="0" max="10" step="0.1">
+  <input type="text" class="filter-input" id="ageInput" placeholder="Age (e.g. 16)">
+  <input type="text" class="filter-input" id="langInput" placeholder="Lang (e.g. en)">
   <input type="text" class="search-box" placeholder="Search titles..." id="searchInput">
 </div>
 
@@ -416,22 +435,22 @@
   var currentBatch = 0;
   var currentFiltered = [];
   var batchObserver = null;
-  var DEFAULT_PROVIDERS = ['nfx', 'dnp', 'prv', 'atp'];
+  var DEFAULT_PROVIDERS = ['nfx', 'dnp', 'prv', 'atp', 'sst', 'mxx'];
   // Provider display config: order, label, group
   var PROVIDER_CONFIG = [
-    // Main streaming subscriptions
     { short: 'nfx', label: 'Netflix' },
     { short: 'dnp', label: 'Disney+' },
     { short: 'prv', label: 'Prime Video' },
     { short: 'atp', label: 'Apple TV+' },
+    { short: 'sst', label: 'SkyShowtime' },
     { short: 'mxx', label: 'HBO Max' },
-    // Belgian local platforms
-    { short: 'vrt', label: 'VRT MAX' },
-    { short: 'gop', label: 'GoPlay' },
   ];
   let activeProviders = loadProviderPrefs();
   let activeType = 'ALL';
   let searchQuery = '';
+  let minScore = 0;
+  let ageQuery = '';
+  let langQuery = '';
 
   function loadProviderPrefs() {
     try {
@@ -529,6 +548,21 @@
       var hasProvider = t.platforms.some(function(p) { return activeProviders.has(p.shortName); });
       if (!hasProvider) return false;
       if (activeType !== 'ALL' && t.type !== activeType) return false;
+      if (minScore > 0) {
+        if (!t.imdbScore || t.imdbScore < minScore) return false;
+      }
+      if (ageQuery) {
+        var cert = (t.ageCertification || '').toLowerCase();
+        if (!cert || cert.indexOf(ageQuery) === -1) return false;
+      }
+      if (langQuery) {
+        var langs = t.audioLanguages || [];
+        var found = false;
+        for (var k = 0; k < langs.length; k++) {
+          if ((langs[k] || '').toLowerCase().indexOf(langQuery) !== -1) { found = true; break; }
+        }
+        if (!found) return false;
+      }
       if (searchQuery) {
         var q = searchQuery.toLowerCase();
         var title = (t.title || '').toLowerCase();
@@ -765,6 +799,24 @@
       render();
     }, 200);
   };
+
+  var minScoreInput = document.getElementById('minScoreInput');
+  var ageInput = document.getElementById('ageInput');
+  var langInput = document.getElementById('langInput');
+  var filterTimer;
+  function scheduleFilterRender() {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(function() {
+      var raw = parseFloat(minScoreInput.value);
+      minScore = isNaN(raw) ? 0 : raw;
+      ageQuery = ageInput.value.trim().toLowerCase();
+      langQuery = langInput.value.trim().toLowerCase();
+      render();
+    }, 200);
+  }
+  minScoreInput.oninput = scheduleFilterRender;
+  ageInput.oninput = scheduleFilterRender;
+  langInput.oninput = scheduleFilterRender;
 
   // ---------- Refresh ----------
   refreshBtn.onclick = function() {
